@@ -1,0 +1,53 @@
+name: Destroy
+
+# Deletes the Lambda function and its URL (infra/app). Only ever runs by hand.
+# infra/bootstrap is destroyed locally afterwards; see the README.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy" to delete the Lambda function'
+        required: true
+
+permissions:
+  contents: read
+
+# Shared with Deploy, so the two never touch the state at the same time.
+concurrency:
+  group: deploy
+
+jobs:
+  destroy:
+    if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # exchanged for short-lived AWS credentials
+    steps:
+      - uses: actions/checkout@v7
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+      - name: Destroy with Terraform
+        working-directory: infra/app
+        env:
+          TF_IN_AUTOMATION: "true"
+          TF_VAR_image_uri: unused@sha256:unused # required by the config, ignored by destroy
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=$R2_BUCKET" \
+            -backend-config="endpoints={s3=\"$R2_ENDPOINT_URL\"}" \
+            -backend-config="access_key=$R2_ACCESS_KEY_ID" \
+            -backend-config="secret_key=$R2_SECRET_ACCESS_KEY"
+          terraform destroy -input=false -auto-approve
+          test -z "$(terraform state list)"
