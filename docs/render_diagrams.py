@@ -4,9 +4,13 @@ Run from the repository root: python docs/render_diagrams.py
 """
 
 from diagrams import Cluster, Diagram, Edge
+from diagrams.aws.compute import ECR, Lambda
+from diagrams.aws.management import Cloudwatch
+from diagrams.aws.security import IAMRole
 from diagrams.onprem.ci import GithubActions
 from diagrams.onprem.client import User
 from diagrams.onprem.container import Docker
+from diagrams.onprem.iac import Terraform
 from diagrams.onprem.vcs import Github
 from diagrams.programming.framework import Fastapi
 from diagrams.programming.language import Python
@@ -19,29 +23,29 @@ def diagram(title: str, name: str) -> Diagram:
     return Diagram(title, filename=f"docs/{name}", show=False, direction="LR", graph_attr=GRAPH)
 
 
-with diagram("Training and serving", "pipeline"):
+with diagram("From data to deployed model", "pipeline"):
     dev = User("developer")
     repo = Github("main branch\n+ data manifest")
+    datasets = Cloudflare("R2 datasets")
+    training = GithubActions("Train workflow")
+    models = Cloudflare("R2 models")
+    deploy = GithubActions("Deploy workflow")
+    function = Lambda("serving API\nmodel embedded")
+    client = User("API client")
 
-    with Cluster("Cloudflare R2"):
-        datasets = Cloudflare("datasets/wine/\n<sha256>.csv")
-        models = Cloudflare("models/wine/\n<run_id>/")
-
-    with Cluster("Train workflow (GitHub runner)"):
-        pull = GithubActions("pull data\nverify checksum")
-        train = Python("train\nquality gate")
-
-    api = Fastapi("serving API")
-
-    dev >> Edge(label="data push") >> datasets
-    dev >> Edge(label="git push") >> repo
-    repo >> Edge(label="triggers") >> pull
-    datasets >> pull >> train
-    train >> Edge(label="model +\ntrain manifest") >> models
-    models >> Edge(label="newest\ncompatible model") >> api
+    dev >> Edge(label="git push") >> repo >> Edge(label="triggers") >> training
+    dev >> Edge(label="data push") >> datasets >> training
+    training >> Edge(label="model +\nmanifests") >> models
+    models >> Edge(label="newest\ncompatible") >> deploy
+    training >> Edge(label="on success", style="dashed") >> deploy
+    deploy >> function
+    client >> Edge(label="/predict") >> function
 
 with diagram("CI", "ci"):
     change = Github("pull request or\npush to main")
+
+    with Cluster("terraform job"):
+        validate = Terraform("fmt + validate")
 
     with Cluster("lint-test job"):
         lint = Python("ruff\nlint + format")
@@ -51,6 +55,38 @@ with diagram("CI", "ci"):
         build = Docker("build image")
         model = Python("train\nthrowaway model")
         smoke = Fastapi("smoke test\n/health, /predict")
+        embedded = Docker("build\nLambda image")
 
+    change >> validate
     change >> lint >> test
-    change >> build >> model >> smoke
+    change >> build >> model >> smoke >> embedded
+
+with diagram("CD", "cd"):
+    trigger = GithubActions("Train succeeded or\nserving code changed")
+
+    with Cluster("Deploy workflow (GitHub runner)"):
+        pull = Cloudflare("pull newest\ncompatible model")
+        image = Docker("build image\nwith model inside")
+        check = Fastapi("smoke test")
+
+    with Cluster("AWS"):
+        registry = ECR("push image")
+        release = Terraform("terraform apply\ninfra/app")
+        live = Lambda("live function")
+
+    trigger >> pull >> image >> check >> registry >> release >> live
+
+with diagram("AWS setup (once)", "bootstrap"):
+    admin = User("you")
+    apply = Terraform("terraform apply\ninfra/bootstrap")
+
+    with Cluster("AWS"):
+        images = ECR("image repository")
+        deploy_role = IAMRole("deploy role\nmain branch only")
+        function_role = IAMRole("function role\nlogs only")
+        logs = Cloudwatch("log group")
+
+    github = GithubActions("Deploy workflow")
+
+    admin >> apply >> [images, deploy_role, function_role, logs]
+    deploy_role << Edge(label="OIDC, no stored keys") << github

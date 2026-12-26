@@ -51,8 +51,8 @@ def fetch_latest() -> tuple[dict, bool]:
     return manifest, True
 
 
-def fetch_newest(rejection: Callable[[dict], str | None]) -> None:
-    """Download the newest model that `rejection` returns None for into ARTIFACTS."""
+def fetch_newest(rejection: Callable[[dict], str | None]) -> dict:
+    """Download the newest model that `rejection` returns None for; return its manifest."""
     r2 = R2()
     keys = [k for k in r2.list(PREFIX) if k.endswith(f"/{MANIFEST.name}")]
     for key in sorted(keys, reverse=True):
@@ -61,5 +61,5 @@ def fetch_newest(rejection: Callable[[dict], str | None]) -> None:
             print(f"skipped {manifest['run_id']}: {reason}")
             continue
         _download(r2, manifest)
-        return
+        return manifest
     raise RuntimeError(f"no compatible model among {len(keys)} published")

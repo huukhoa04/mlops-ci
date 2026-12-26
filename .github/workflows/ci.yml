@@ -28,6 +28,7 @@ jobs:
       - uses: docker/build-push-action@v7
         with:
           context: .
+          target: api
           load: true
           tags: mlops-ci:ci
           cache-from: type=gha
@@ -43,5 +44,21 @@ jobs:
           docker run -d --name api -p 8000:8000 -v "$PWD/artifacts:/app/artifacts:ro" mlops-ci:ci
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors localhost:8000/health
           curl -fsS localhost:8000/predict -H 'content-type: application/json' -d @tests/sample.json
+      - name: Check the Lambda image builds
+        run: docker buildx build --target lambda .
       - if: failure()
         run: docker logs api
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.17"
+      - run: terraform fmt -check -recursive infra
+      - run: |
+          for dir in infra/bootstrap infra/app; do
+            terraform -chdir="$dir" init -backend=false -input=false -lockfile=readonly
+            terraform -chdir="$dir" validate
+          done

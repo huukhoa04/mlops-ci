@@ -4,3 +4,5 @@
 !README.md
 !src
 **/__pycache__
+!artifacts/model.joblib
+!artifacts/manifest.json

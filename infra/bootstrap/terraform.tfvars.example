@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars
+region      = "ap-southeast-1"
+github_repo = "OWNER@OWNER_ID/REPO@REPO_ID"
+# create_oidc_provider = false # if the account already has it

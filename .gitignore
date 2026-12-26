@@ -19,3 +19,8 @@ artifacts/
 # Tool caches
 .pytest_cache/
 .ruff_cache/
+
+# Terraform (commit .terraform.lock.hcl, never state)
+.terraform/
+*.tfstate*
+*.tfvars

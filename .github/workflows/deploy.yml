@@ -1,0 +1,132 @@
+name: Deploy
+
+# Runs after a successful training run, when serving code changes on main, or by hand.
+# Changes that also trigger Train are left out of `paths`: they deploy once training has finished.
+on:
+  workflow_run:
+    workflows: [Train]
+    types: [completed]
+    branches: [main]
+  push:
+    branches: [main]
+    paths:
+      - .dockerignore
+      - .github/workflows/deploy.yml
+      - Dockerfile
+      - infra/app/**
+      - src/mlops_ci/serve.py
+  workflow_dispatch:
+    inputs:
+      max_run_id:
+        description: "Roll back: newest model run id to consider (empty = no limit)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+
+jobs:
+  # Until AWS is connected, explain how instead of failing.
+  setup:
+    if: vars.AWS_ROLE_ARN == ''
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          REPO: ${{ github.repository_owner }}@${{ github.repository_owner_id }}/${{ github.event.repository.name }}@${{ github.repository_id }}
+        run: |
+          {
+            echo "AWS is not connected yet, so nothing was deployed."
+            echo "Follow *Deploy to AWS Lambda* in the README, using this value for \`github_repo\`:"
+            echo
+            echo "    $REPO"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    if: >-
+      vars.AWS_ROLE_ARN != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # exchanged for short-lived AWS credentials
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked --no-dev
+
+      - name: Download the newest model this API can serve
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          MODEL_MAX_RUN_ID: ${{ inputs.max_run_id }}
+        run: |
+          uv run --no-sync python src/cli/pull_model.py --compatible
+          echo "RUN_ID=$(jq -r .run_id artifacts/manifest.json)" >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image with the model inside
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: lambda
+          platforms: linux/amd64
+          provenance: false # Lambda rejects the multi-manifest image that attestations create
+          load: true
+          tags: mlops-ci:lambda
+          cache-from: type=gha
+      - name: Smoke test the image before it leaves the runner
+        run: |
+          docker run -d --name api -p 8000:8000 mlops-ci:lambda
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors localhost:8000/health
+          curl -fsS localhost:8000/predict -H 'content-type: application/json' -d @tests/sample.json
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Push the image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/mlops-ci
+        run: |
+          tag="$IMAGE:$RUN_ID-${GITHUB_SHA::7}"
+          docker tag mlops-ci:lambda "$tag"
+          docker push "$tag"
+          digest=$(docker buildx imagetools inspect "$tag" --format '{{.Manifest.Digest}}')
+          echo "IMAGE_URI=$IMAGE@$digest" >> "$GITHUB_ENV"
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "~1.17"
+          terraform_wrapper: false
+      - name: Release with Terraform
+        working-directory: infra/app
+        env:
+          TF_IN_AUTOMATION: "true"
+          TF_VAR_image_uri: ${{ env.IMAGE_URI }}
+          TF_VAR_public_access: ${{ vars.LAMBDA_PUBLIC || 'false' }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          terraform init -input=false \
+            -backend-config="bucket=$R2_BUCKET" \
+            -backend-config="endpoints={s3=\"$R2_ENDPOINT_URL\"}" \
+            -backend-config="access_key=$R2_ACCESS_KEY_ID" \
+            -backend-config="secret_key=$R2_SECRET_ACCESS_KEY"
+          terraform apply -input=false -auto-approve
+          echo "API_URL=$(terraform output -raw url)" >> "$GITHUB_ENV"
+      - name: Check the live function serves the new model
+        run: |
+          health=$(curl -fsS --retry 5 --retry-delay 5 --retry-all-errors \
+            --aws-sigv4 "aws:amz:$AWS_REGION:lambda" --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" \
+            -H "x-amz-security-token: $AWS_SESSION_TOKEN" "${API_URL%/}/health")
+          echo "$health"
+          test "$(jq -r .run_id <<< "$health")" = "$RUN_ID"
+          echo "Deployed model \`$RUN_ID\` to $API_URL" >> "$GITHUB_STEP_SUMMARY"
