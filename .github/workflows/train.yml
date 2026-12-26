@@ -1,0 +1,48 @@
+name: Train
+
+# Runs when something that affects the model changes on main, or by hand.
+on:
+  push:
+    branches: [main]
+    paths:
+      - data/manifest.json
+      - params.toml
+      - src/mlops_ci/contract.py
+      - src/mlops_ci/data.py
+      - src/mlops_ci/registry.py
+      - src/mlops_ci/storage.py
+      - src/mlops_ci/train.py
+      - uv.lock
+      - .github/workflows/train.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, so models are published in the order they were started.
+concurrency:
+  group: train
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked --no-dev
+      - name: Pull data from R2 and verify it against the manifest
+        run: uv run --no-sync python -m mlops_ci.data pull
+      - name: Train, gate and publish to R2
+        run: uv run --no-sync python -m mlops_ci.train --publish
+      - name: Show the train manifest in the run summary
+        if: always()
+        run: |
+          if [ -f artifacts/manifest.json ]; then
+            { echo '```json'; cat artifacts/manifest.json; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi

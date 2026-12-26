@@ -1,0 +1,22 @@
+{
+  "name": "wine",
+  "key": "datasets/wine/55d79f476c8ff1e8d0db95ca05a05348dcc2f8e2b83a83da3202cf3a3b4cd68e.csv",
+  "sha256": "55d79f476c8ff1e8d0db95ca05a05348dcc2f8e2b83a83da3202cf3a3b4cd68e",
+  "rows": 178,
+  "features": [
+    "alcohol",
+    "malic_acid",
+    "ash",
+    "alcalinity_of_ash",
+    "magnesium",
+    "total_phenols",
+    "flavanoids",
+    "nonflavanoid_phenols",
+    "proanthocyanins",
+    "color_intensity",
+    "hue",
+    "od280_od315_of_diluted_wines",
+    "proline"
+  ],
+  "target": "target"
+}

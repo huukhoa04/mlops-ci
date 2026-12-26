@@ -1,0 +1,30 @@
+[project]
+name = "mlops-ci"
+version = "0.1.0"
+description = "Minimal MLOps loop: GitHub Actions as compute, Cloudflare R2 as data/model store"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "boto3>=1.36",
+    "fastapi>=0.115",
+    "joblib>=1.4",
+    "pandas>=2.2",
+    "scikit-learn>=1.10",
+    "uvicorn>=0.32",
+]
+
+[dependency-groups]
+dev = ["httpx2", "pytest>=8", "ruff>=0.8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

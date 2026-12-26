@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked
+      - run: uv run ruff check --output-format=github .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  # Needs no secrets: trains a throwaway model from the bundled dataset to smoke-test the image.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: mlops-ci:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Train a throwaway model
+        run: |
+          uv sync --locked --no-dev
+          uv run --no-sync python -m mlops_ci.data make
+          uv run --no-sync python -m mlops_ci.train
+      - name: Smoke test the API
+        run: |
+          docker run -d --name api -p 8000:8000 -v "$PWD/artifacts:/app/artifacts:ro" mlops-ci:ci
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors localhost:8000/health
+          curl -fsS localhost:8000/predict -H 'content-type: application/json' -d @tests/sample.json
+      - if: failure()
+        run: docker logs api

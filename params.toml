@@ -1,0 +1,6 @@
+# Training configuration. Changing this file on main triggers a training run.
+seed = 42
+test_size = 0.25
+alpha = 1.0         # regularisation strength
+max_iter = 1000
+min_accuracy = 0.90 # quality gate: below this the model is not published
