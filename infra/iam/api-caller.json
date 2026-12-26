@@ -1,0 +1,23 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "CallFunctionUrl",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunctionUrl",
+      "Resource": "arn:aws:lambda:*:*:function:mlops-ci",
+      "Condition": {
+        "StringEquals": { "lambda:FunctionUrlAuthType": "AWS_IAM" }
+      }
+    },
+    {
+      "Sid": "InvokeOnlyThroughUrl",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": "arn:aws:lambda:*:*:function:mlops-ci",
+      "Condition": {
+        "Bool": { "lambda:InvokedViaFunctionUrl": "true" }
+      }
+    }
+  ]
+}

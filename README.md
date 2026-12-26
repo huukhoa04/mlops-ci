@@ -85,8 +85,18 @@ The AWS infrastructure is Terraform, in two parts:
 | `infra/bootstrap` | ECR repository, log group, IAM roles, GitHub OIDC trust | You, once | Local file |
 | `infra/app` | Lambda function and its URL | Deploy workflow, every release | `terraform/app.tfstate` in R2 |
 
-One-time setup, with [Terraform](https://developer.hashicorp.com/terraform/install) installed and AWS
-admin credentials in your shell:
+Sample IAM policies, usable as they are. [Create the users with AWS CloudShell](infra/iam/README.md)
+walks through it step by step.
+
+| Policy | Give it to |
+| --- | --- |
+| `infra/iam/bootstrap-user.json` | The user who applies `infra/bootstrap`. It can edit IAM roles, so treat it as an admin and remove its access key after setup. |
+| `infra/iam/api-caller.json` | Users or services that call the private API |
+
+The Deploy workflow needs no IAM user: it assumes the `mlops-ci-deploy` role.
+
+One-time setup, with [Terraform](https://developer.hashicorp.com/terraform/install) installed and that
+user's credentials in your shell:
 
 1. Push to `main`. The Deploy workflow notices AWS is not connected and prints your `github_repo` value
    in its run summary.

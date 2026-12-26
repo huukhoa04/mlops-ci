@@ -24,3 +24,4 @@ artifacts/
 .terraform/
 *.tfstate*
 *.tfvars
+plan.out
