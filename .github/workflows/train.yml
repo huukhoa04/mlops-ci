@@ -46,3 +46,12 @@ jobs:
           if [ -f artifacts/manifest.json ]; then
             { echo '```json'; cat artifacts/manifest.json; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
+      # For inspection only; servers load from R2. Also kept when the quality gate rejects the model.
+      - name: Attach the model and manifest to the run
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: model-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
