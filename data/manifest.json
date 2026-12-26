@@ -1,8 +1,8 @@
 {
   "name": "wine",
-  "key": "datasets/wine/55d79f476c8ff1e8d0db95ca05a05348dcc2f8e2b83a83da3202cf3a3b4cd68e.csv",
-  "sha256": "55d79f476c8ff1e8d0db95ca05a05348dcc2f8e2b83a83da3202cf3a3b4cd68e",
-  "rows": 178,
+  "key": "datasets/wine/95b521bf506d1063f746b97cf6127c44e362cfc0e9a78ec516d1826b00979d9c.csv",
+  "sha256": "95b521bf506d1063f746b97cf6127c44e362cfc0e9a78ec516d1826b00979d9c",
+  "rows": 160,
   "features": [
     "alcohol",
     "malic_acid",
